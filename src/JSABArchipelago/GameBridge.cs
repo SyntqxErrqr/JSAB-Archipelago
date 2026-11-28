@@ -92,6 +92,12 @@ internal static class GameBridge
                $"current={IdOf(story.metaCurrentLevel?.modelSong)}";
     }
 
+    /// <summary>The Art of War's spot: a jump from the island rather than a level node (see Patches.MapJump).</summary>
+    public const string ArtOfWarSpot = "volcanEntry_1";
+
+    /// <summary>Annihilate: it ends in a fake game over that starts Till It's Over (see Patches.FakeGameOver).</summary>
+    public const string Annihilate = "towerBoss_2";
+
     public static bool HasCompletedStoryMode => Progress?.metaStoryProgress.hasCompletedStoryMode ?? false;
     public static bool HasCompletedLostChapter => Progress?.metaStoryProgress.hasCompletedLostChapter ?? false;
 

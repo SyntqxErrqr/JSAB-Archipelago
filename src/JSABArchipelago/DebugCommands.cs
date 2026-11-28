@@ -11,18 +11,40 @@ namespace JSABArchipelago;
 ///   state                          log the mod's state and what the game reports for every song and story spot
 ///   story-complete &lt;songId&gt;        mark a story level cleared, as if its last triangle had been collected
 ///   story-jump &lt;spotId&gt;            clear every story spot before this one (as the chapter select does)
+///   enter &lt;spotId&gt;                 start that spot's level from the story map, as its node does
 ///   playlist-complete &lt;songId&gt; &lt;rankId&gt;   record a Playlist result on the current difficulty (fires the hooks)
 ///   tutorial-scene &lt;n&gt;             as if the tutorial had just started scene n (0-8)
 ///   force-levels &lt;n&gt;|off          pretend to have n Progressive Levels
 ///   force-dash on|off|auto         pretend Dash has or hasn't been received
 ///   invincible on|off              switch Debug.Invincible
+///   speed &lt;n&gt;                      switch Debug.Speed (levels play n times faster while invincible)
 ///   audio                          log every Unity audio source that is playing
+///   xref &lt;Type&gt; &lt;method&gt; [depth]  log the game methods that call this one (from the interop's xref cache)
 /// Rank ids: completeMultipleDeaths (C), completeOneDeath (B), completeNoDeath (A), completeNoDmg (S).
 /// </summary>
 internal static class DebugCommands
 {
     private static float _sinceCheck;
     private static string CommandFile => Path.Combine(Paths.BepInExRootPath, "jsab_ap_command.txt");
+
+    /// <summary>The story map on screen, for <c>enter</c>.</summary>
+    private static UI_Map? _map;
+
+    public static void Apply()
+    {
+        var harmony = new HarmonyLib.Harmony(Plugin.Guid + ".debug");
+        harmony.Patch(HarmonyLib.AccessTools.Method(typeof(UI_Map), nameof(UI_Map.update)),
+            postfix: new HarmonyLib.HarmonyMethod(HarmonyLib.AccessTools.Method(typeof(DebugCommands), nameof(MapUpdate))));
+        harmony.Patch(HarmonyLib.AccessTools.Method(typeof(UI_Map), nameof(UI_Map.destroy)),
+            prefix: new HarmonyLib.HarmonyMethod(HarmonyLib.AccessTools.Method(typeof(DebugCommands), nameof(MapDestroyed))));
+    }
+
+    private static void MapUpdate(UI_Map __instance) => _map = __instance;
+
+    private static void MapDestroyed(UI_Map __instance)
+    {
+        if (_map != null && _map.Pointer == __instance.Pointer) _map = null;
+    }
 
     public static void Update(float deltaTime)
     {
@@ -63,9 +85,26 @@ internal static class DebugCommands
             case "audio":
                 LogAudio();
                 break;
+            case "xref":
+                // Which game methods call this one, up to `depth` callers deep.
+                LogXref(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 1);
+                break;
+            case "speed":
+                // Switch Debug.Speed (levels play this many times faster while Debug.Invincible is on).
+                Plugin.Instance.DebugSpeed.Value = float.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+                break;
             case "invincible":
                 Plugin.Instance.DebugInvincible.Value = args[1] == "on";
                 break;
+            case "enter":
+            {
+                // Start a spot's level from the story map the way its node does (UI_Map.toIngame), so the lock and
+                // the shuffle apply, without walking there.
+                var map = _map ?? throw new InvalidOperationException("not on the story map");
+                var level = GameBridge.StoryLevel(args[1]) ?? throw new ArgumentException("no story level " + args[1]);
+                map.toIngame(level);
+                break;
+            }
             case "story-jump":
             {
                 // Clear every story spot before this one the way the chapter select does, so Story starts there.
@@ -133,6 +172,37 @@ internal static class DebugCommands
         Plugin.Logger.LogInfo("[debug] state\n" + text);
     }
 
+    private static string Describe(System.Reflection.MethodBase method) =>
+        $"{method.DeclaringType?.Name}.{method.Name}({string.Join(", ", method.GetParameters().Select(p => p.ParameterType.Name))})";
+
+    private static void LogXref(string typeName, string methodName, int depth)
+    {
+        var type = HarmonyLib.AccessTools.TypeByName(typeName) ?? throw new ArgumentException("no type " + typeName);
+        var text = new StringBuilder();
+        foreach (var method in HarmonyLib.AccessTools.GetDeclaredMethods(type).Where(m => m.Name == methodName))
+        {
+            // Only callers: they come from the interop's xref cache. Scanning a method's own machine code for what it
+            // calls (XrefScanner.XrefScan) crashed the game on LogicEnterSong.EnterLevel.
+            text.AppendLine(Describe(method));
+            text.AppendLine("  called by:");
+            LogCallers(method, depth, 2, new System.Collections.Generic.HashSet<System.Reflection.MethodBase>(), text);
+        }
+        Plugin.Logger.LogInfo("[debug] xref\n" + text);
+    }
+
+    private static void LogCallers(System.Reflection.MethodBase method, int depth, int indent,
+        System.Collections.Generic.HashSet<System.Reflection.MethodBase> seen, StringBuilder text)
+    {
+        if (depth <= 0 || !seen.Add(method)) return;
+        foreach (var xref in Il2CppInterop.Common.XrefScans.XrefScanner.UsedBy(method))
+        {
+            var caller = Il2CppInterop.Runtime.XrefScans.XrefInstanceExtensions.TryResolve(xref);
+            if (caller == null) continue;
+            text.AppendLine(new string(' ', indent * 2) + Describe(caller));
+            LogCallers(caller, depth - 1, indent + 1, seen, text);
+        }
+    }
+
     /// <summary>Every Unity audio source that is playing right now, to spot music playing twice.</summary>
     public static void LogAudio()
     {
@@ -147,7 +217,7 @@ internal static class DebugCommands
             var clip = source.clip;
             text.AppendLine($"  {source.gameObject.name} clip={(clip == null ? "null" : clip.name)} " +
                             $"length={(clip == null ? 0 : clip.length):0.0}s at={source.time:0.0}s volume={source.volume:0.00} " +
-                            $"loop={source.loop}");
+                            $"loop={source.loop} pitch={source.pitch:0.00}");
         }
         Plugin.Logger.LogInfo($"[debug] audio: {playing} of {sources.Length} sources playing\n{text}");
     }

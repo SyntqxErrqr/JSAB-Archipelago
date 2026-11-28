@@ -45,6 +45,7 @@ public class ArchipelagoBehaviour : MonoBehaviour
                 new Harmony(Plugin.Guid).PatchAll(typeof(Patches));
                 Plugin.Logger.LogInfo("Game hooks applied");
                 if (Plugin.Instance.DebugTrace.Value) TracePatches.Apply();
+                if (Plugin.Instance.DebugCommands.Value) DebugCommands.Apply();
             }
             catch (Exception e)
             {
@@ -53,6 +54,7 @@ public class ArchipelagoBehaviour : MonoBehaviour
         }
         ArchipelagoController.Update(Time.unscaledDeltaTime);
         if (_patched) DebugCommands.Update(Time.unscaledDeltaTime);
+        if (_patched) DebugSpeed.Update(Time.unscaledDeltaTime);
 
         // Fold the panel away once connected, so it doesn't sit over the song's progress bar.
         if (ArchipelagoController.Active && !_wasActive) _panelOpen = false;

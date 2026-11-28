@@ -18,7 +18,8 @@ internal static class ArchipelagoController
 {
     public const string GameName = "Just Shapes & Beats";
 
-    private static readonly ConcurrentQueue<Action> MainThread = new();
+    /// <summary>Work to run on the game's main thread at the next frame.</summary>
+    public static readonly ConcurrentQueue<Action> MainThread = new();
 
     public static ArchipelagoSession? Session { get; private set; }
     public static SlotData? Slot { get; private set; }
@@ -320,7 +321,8 @@ internal static class ArchipelagoController
     {
         if (!Active) return;
         Plugin.Logger.LogInfo($"Level end ({kind}): {gameId} on difficulty {GameBridge.CurrentDifficulty}");
-        if (kind is "LogicEndLevel" or "LogicItllItsOverEndLevel") OnStoryCompleted(gameId);
+        if (kind is "LogicEndLevel" or "LogicItllItsOverEndLevel" or "UI_GameOver_FakeTillItsOver")
+            OnStoryCompleted(gameId);
         // Playlist ranks are recorded on the results screen, a moment after this; pick them up from the save.
         PendingResyncs.Add(UnityEngine.Time.unscaledTime + 2f);
         PendingResyncs.Add(UnityEngine.Time.unscaledTime + 8f);
@@ -487,6 +489,20 @@ internal static class ArchipelagoController
         EndShuffledLevel();
     }
 
+    /// <summary>
+    /// The fake game over after Annihilate has started: Annihilate is cleared. It also comes back when Story is continued
+    /// after Annihilate (the clear is then sent again, which changes nothing). Seeds from apworld 0.2.0 could move
+    /// Annihilate to another spot with Shuffle Story Songs: then the clear counts only when Annihilate was the song just
+    /// played, and goes to the spot that played it.
+    /// </summary>
+    public static void OnAnnihilateEnded()
+    {
+        if (!Active || Slot is not { IsStory: true }) return;
+        var annihilate = GameBridge.Annihilate;
+        if (Slot.SongAt(annihilate) != annihilate && _shuffledSong != annihilate) return;
+        OnLevelEnd("UI_GameOver_FakeTillItsOver", annihilate);
+    }
+
     /// <summary>The song a story map spot plays in this seed, when it isn't the spot's own song.</summary>
     public static string? ShuffledSongAt(string? spot)
     {
@@ -583,6 +599,24 @@ internal static class ArchipelagoController
             ? $"This Lost Chapter level is locked. It opens with Progressive Lost Chapter Level #{needed} " +
               $"(you have {ProgressiveLostLevels})."
             : $"This level is locked. It opens with Progressive Level #{needed} (you have {ProgressiveLevels}).");
+        return false;
+    }
+
+    private static float _lastFinaleMessage = -99f;
+
+    /// <summary>
+    /// Whether the hero may get back up after Annihilate, which starts Till It's Over. The player mashes a button there,
+    /// so the lock message is shown at most every few seconds.
+    /// </summary>
+    public static bool MayEnterFinale()
+    {
+        if (!Active || Slot == null || !Slot.IsStory) return true;
+        if (IsSpotOpen(Slot.Finale) || SpotRequirement(Slot.Finale) is not var (_, needed)) return true;
+        if (UnityEngine.Time.unscaledTime - _lastFinaleMessage >= 4f)
+        {
+            _lastFinaleMessage = UnityEngine.Time.unscaledTime;
+            Messages.Add($"Till It's Over is locked. It opens with Progressive Level #{needed} (you have {ProgressiveLevels}).");
+        }
         return false;
     }
 

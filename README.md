@@ -83,9 +83,17 @@ The game is a Unity 2020.3 IL2CPP build. Notes for anyone extending the mod:
 - Unity's `GUI.TextField` can't be used: the build strips `TextEditor`. The panel's text boxes are hand-rolled.
 - `MetaArcadeSongProgress.complete` is inlined on the normal Playlist path, so Playlist results are read back from the
   save shortly after each level ends (`LogicArcadeEndLevel.onCompleteLastCheckpoint`) and every few seconds.
-- Story levels are blocked at `LogicEnterSong.onAction`, before the game runs any of the node's enter logic, with
-  `UI_Map.toIngame` as a backstop. In-map cutscene nodes (for example Paradise's fake credits) are not levels and are
-  not blocked.
+- Story levels are blocked at `LogicEnterSong.onAction`, before the game runs any of the node's enter logic. In-map
+  cutscene nodes (for example Paradise's fake credits) are not levels and are not blocked. Every level start from the
+  map goes through `UI_Map.toIngame`, the backstop: some map scripts fade out before calling it, so a locked level
+  stopped there would leave the screen black, and the mod loads the map again instead. Two levels have no node:
+  - *The Art of War*: the hero jumps from the island's left node onto a floating node, and the landing starts the
+    level. The jump (`LogicJumpFromNodes.onExit` of `LogicMapVolcan_Entry.jumpToLevel1`) is refused while it's locked.
+  - *Till It's Over*: Annihilate doesn't end through `LogicEndLevel`. Its last hit opens a fake game over
+    (`UI_GameOver_FakeTillItsOver`, also shown by Story > continue after Annihilate), whose start is Annihilate's clear;
+    mashing a button there gets the hero back up (`startNotOverAnim`) and starts Till It's Over directly
+    (`TillItsOverScene.startLevel`), so that is refused while Till It's Over is locked. Annihilate's spot is never
+    shuffled for the same reason.
 - Shuffled story songs: `UI_Map.toIngame` is called again with the other song's `MetaSongProgress`, so the level plays
   exactly as it does in its own chapter. The game remembers that song in several places (the level, its progress, its
   `MetaGameResult`, the `NormalLevelScene`, the pause menu); just before the level ends
@@ -103,9 +111,12 @@ The game is a Unity 2020.3 IL2CPP build. Notes for anyone extending the mod:
 ## Debugging
 
 `BepInEx\LogOutput.log` has everything the mod does. In the mod's config, `[Debug] Invincible` makes the player
-impossible to hit (levels play through on their own), `[Debug] Commands` enables the command file described in
-`DebugCommands.cs`, and `[Debug] Trace` logs the game's map, level and music calls (`TracePatches.cs`). All three are
-for testing the mod only.
+impossible to hit and collects each story level's last triangle, so levels play through on their own; `[Debug] Speed`
+(5 by default) makes levels play that many times faster while Invincible is on, by raising the music's pitch (levels
+follow their music). `[Debug] Commands` enables the command file described in `DebugCommands.cs` (for example
+`enter <spot>` starts a story spot's level from the map, and `xref <Type> <method>` lists the game methods that call
+one), and `[Debug] Trace` logs the game's map, level and music calls (`TracePatches.cs`). All of these are for testing
+the mod only.
 
 ## License
 

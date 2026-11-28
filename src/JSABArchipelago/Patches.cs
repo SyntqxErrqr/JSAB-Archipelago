@@ -94,9 +94,34 @@ internal static class Patches
     }
 
     [HarmonyPatch(typeof(LogicEndLevel), nameof(LogicEndLevel.onCompleteLastCheckpoint)), HarmonyPostfix]
-    private static void LevelEnd(LogicEndLevel __instance, string? __state) =>
+    private static void LevelEnd(LogicEndLevel __instance, string? __state)
+    {
         Guard(() => ArchipelagoController.OnLevelEnd(__instance.GetIl2CppType().Name,
             __state ?? GameBridge.IdOf(__instance.actorNormalLevel?.modelSong)), "LevelEnd");
+        Guard(() => DebugSpeed.OnLastTriangle(__instance), "LevelEnd (debug)");
+    }
+
+    // Annihilate doesn't end through LogicEndLevel. Its last hit opens a fake game over (UI_GameOver_FakeTillItsOver):
+    // the player mashes a button to get back up, and that starts Till It's Over directly (TillItsOverScene.startLevel),
+    // not from the map. Story > continue after Annihilate also comes back to this screen. Its start is Annihilate's
+    // clear; getting back up is entering Till It's Over, so it waits for that spot to open.
+    [HarmonyPatch(typeof(UI_GameOver_FakeTillItsOver), nameof(UI_GameOver_FakeTillItsOver.start)), HarmonyPostfix]
+    private static void FakeGameOver() => Guard(ArchipelagoController.OnAnnihilateEnded, "FakeGameOver");
+
+    [HarmonyPatch(typeof(UI_GameOver_FakeTillItsOver), nameof(UI_GameOver_FakeTillItsOver.startNotOverAnim)), HarmonyPrefix]
+    private static bool GetBackUp()
+    {
+        try
+        {
+            Plugin.Logger.LogInfo("Story node action: getting back up after Annihilate");
+            return ArchipelagoController.MayEnterFinale();
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError("GetBackUp: " + e);
+            return true;
+        }
+    }
 
     [HarmonyPatch(typeof(LogicArcadeEndLevel), nameof(LogicArcadeEndLevel.onCompleteLastCheckpoint)), HarmonyPostfix]
     private static void PlaylistLevelEnd(LogicArcadeEndLevel __instance) =>
@@ -144,6 +169,26 @@ internal static class Patches
         }
     }
 
+    // The Art of War has no level node: from the island's left node the hero jumps onto a floating node, and the
+    // landing fades out and starts the level (LogicMapVolcan_Entry_Level1Bridge). When the spot is locked, the hero
+    // doesn't jump. LogicJumpFromNodes is every map jump; only the island's jump to that level is stopped.
+    [HarmonyPatch(typeof(LogicJumpFromNodes), nameof(LogicJumpFromNodes.onExit)), HarmonyPrefix]
+    private static bool MapJump(LogicJumpFromNodes __instance)
+    {
+        try
+        {
+            var island = __instance.getLogicMap()?.TryCast<LogicMapVolcan_Entry>();
+            if (island?.jumpToLevel1 == null || island.jumpToLevel1.Pointer != __instance.Pointer) return true;
+            Plugin.Logger.LogInfo("Story node action: island jump to " + GameBridge.ArtOfWarSpot);
+            return ArchipelagoController.MayEnterStoryNode(GameBridge.ArtOfWarSpot);
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError("MapJump: " + e);
+            return true;
+        }
+    }
+
     private static bool _enteringShuffledLevel;
 
     // Not every map node is a LogicEnterSong (boats, helicopters and cutscenes have their own), but entering any
@@ -157,7 +202,18 @@ internal static class Patches
         {
             var gameId = GameBridge.IdOf(metaLevel?.modelSong);
             Plugin.Logger.LogInfo($"Story node action: UI_Map.toIngame {gameId}");
-            if (!ArchipelagoController.MayEnterStoryNode(gameId)) return false;
+            if (!ArchipelagoController.MayEnterStoryNode(gameId))
+            {
+                // Map scripts (the Paradise portal, the helicopter to Close to Me) fade out before they get here, and
+                // stopping the level then leaves the screen black. Load the map again instead: the hero starts from
+                // the last level cleared, as after leaving a level.
+                Plugin.Logger.LogWarning($"Locked spot {gameId} was only stopped at UI_Map.toIngame; reloading the map");
+                var modelMap = __instance.mapScene?.modelMap;
+                if (modelMap != null)
+                    ArchipelagoController.MainThread.Enqueue(() =>
+                        Guard(() => __instance.SwitchMap(modelMap), "Reload map after a locked level"));
+                return false;
+            }
             var shuffled = metaLevel == null ? null : ArchipelagoController.SongToPlayAt(metaLevel);
             if (shuffled == null) return true;
             _enteringShuffledLevel = true;
