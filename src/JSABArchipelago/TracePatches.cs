@@ -41,6 +41,14 @@ internal static class TracePatches
                  })
             Prefix(typeof(UI_GameOver_FakeTillItsOver), method, nameof(AnyCall));
 
+        // The chapter select.
+        foreach (var method in new[]
+                 {
+                     "onOk", "onReach", "StartFromSelectedChapter", "OnDifficultySelected", "OnDifficultyCancel",
+                     "SetDifficultyFromDiffPopup", "toMainMenu", "backToMainMenu",
+                 })
+            Prefix(typeof(UI_MainMenu_StorySelect), method, nameof(AnyCall));
+
         // Map scripts that start a level themselves rather than through a LogicEnterSong node.
         foreach (var type in new[]
                  {

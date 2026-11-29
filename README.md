@@ -92,8 +92,12 @@ The game is a Unity 2020.3 IL2CPP build. Notes for anyone extending the mod:
   - *Till It's Over*: Annihilate doesn't end through `LogicEndLevel`. Its last hit opens a fake game over
     (`UI_GameOver_FakeTillItsOver`, also shown by Story > continue after Annihilate), whose start is Annihilate's clear;
     mashing a button there gets the hero back up (`startNotOverAnim`) and starts Till It's Over directly
-    (`TillItsOverScene.startLevel`), so that is refused while Till It's Over is locked. Annihilate's spot is never
-    shuffled for the same reason.
+    (`TillItsOverScene.startLevel`), so that is refused while Till It's Over is locked. That screen has no pause
+    menu, so the message says to close the game. Annihilate's spot is never shuffled for the same reason. Till It's
+    Over's own end is `LogicItllItsOverEndLevel.onCompleteLastCheckpoint`, an override the `LogicEndLevel` hook
+    doesn't see.
+- The chapter select refuses a locked chapter when it's picked (`UI_MainMenu_StorySelect.onOk`).
+  `StartFromSelectedChapter` comes after the screen has faded out, so it's only the backstop.
 - Shuffled story songs: `UI_Map.toIngame` is called again with the other song's `MetaSongProgress`, so the level plays
   exactly as it does in its own chapter. The game remembers that song in several places (the level, its progress, its
   `MetaGameResult`, the `NormalLevelScene`, the pause menu); just before the level ends

@@ -358,6 +358,10 @@ internal static class ArchipelagoController
     private static void OnStoryCompleted(string? gameId)
     {
         if (Slot == null || Save == null || gameId == null || !Slot.IsStory) return;
+        // With an apworld 0.2.0 shuffle, Annihilate's spot can play another song. That level returns to the map, where
+        // nothing leads on: Till It's Over starts from the fake game over that Story > continue opens.
+        if (_shuffledSpot == GameBridge.Annihilate && gameId != GameBridge.Annihilate)
+            Messages.Add("Till It's Over comes next: go back to the title screen and choose Story > continue.");
         AfterShuffledLevel(gameId);
         Save.StorySongsBeaten.Add(gameId);
         if (GameBridge.CurrentDifficulty < Slot.MinimumDifficulty && !Slot.DifficultyExempt.Contains(gameId))
@@ -615,7 +619,10 @@ internal static class ArchipelagoController
         if (UnityEngine.Time.unscaledTime - _lastFinaleMessage >= 4f)
         {
             _lastFinaleMessage = UnityEngine.Time.unscaledTime;
-            Messages.Add($"Till It's Over is locked. It opens with Progressive Level #{needed} (you have {ProgressiveLevels}).");
+            // This screen has no pause menu. Story > continue brings the player back here, or to the map when the last
+            // level they cleared wasn't Annihilate (it was played at another spot, with an apworld 0.2.0 shuffle).
+            Messages.Add($"Till It's Over is locked. It opens with Progressive Level #{needed} (you have " +
+                         $"{ProgressiveLevels}). To leave this screen, close the game.");
         }
         return false;
     }

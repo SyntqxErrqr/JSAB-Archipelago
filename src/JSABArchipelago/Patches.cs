@@ -101,6 +101,13 @@ internal static class Patches
         Guard(() => DebugSpeed.OnLastTriangle(__instance), "LevelEnd (debug)");
     }
 
+    // Till It's Over has its own end: the LogicEndLevel hook above doesn't see it (the override doesn't call the base
+    // method; the game calls this one twice).
+    [HarmonyPatch(typeof(LogicItllItsOverEndLevel), nameof(LogicItllItsOverEndLevel.onCompleteLastCheckpoint)), HarmonyPostfix]
+    private static void FinaleEnd(LogicItllItsOverEndLevel __instance) =>
+        Guard(() => ArchipelagoController.OnLevelEnd(nameof(LogicItllItsOverEndLevel),
+            GameBridge.IdOf(__instance.actorNormalLevel?.modelSong)), "FinaleEnd");
+
     // Annihilate doesn't end through LogicEndLevel. Its last hit opens a fake game over (UI_GameOver_FakeTillItsOver):
     // the player mashes a button to get back up, and that starts Till It's Over directly (TillItsOverScene.startLevel),
     // not from the map. Story > continue after Annihilate also comes back to this screen. Its start is Annihilate's
@@ -267,17 +274,25 @@ internal static class Patches
         _detailsSpotLevel = null;
     }, "ShowDetailsDone");
 
+    // The chapter select: a locked chapter is refused when the player picks it (onOk). StartFromSelectedChapter runs
+    // after the screen has faded out, so stopping it there left the screen black; it stays as the backstop.
+    [HarmonyPatch(typeof(UI_MainMenu_StorySelect), nameof(UI_MainMenu_StorySelect.onOk)), HarmonyPrefix]
+    private static bool PickChapter(UI_MainMenu_StorySelect __instance) => MayStartChapter(__instance, "PickChapter");
+
     [HarmonyPatch(typeof(UI_MainMenu_StorySelect), nameof(UI_MainMenu_StorySelect.StartFromSelectedChapter)), HarmonyPrefix]
-    private static bool StartChapter(UI_MainMenu_StorySelect __instance)
+    private static bool StartChapter(UI_MainMenu_StorySelect __instance) => MayStartChapter(__instance, "StartChapter");
+
+    private static bool MayStartChapter(UI_MainMenu_StorySelect select, string where)
     {
         try
         {
-            var chapter = __instance.getModelChapterSelected();
+            var chapter = select.getModelChapterSelected();
+            Plugin.Logger.LogInfo($"Story node action: chapter select ({where}) {GameBridge.IdOf(chapter?.modelSong)}");
             return ArchipelagoController.MayEnterStoryNode(GameBridge.IdOf(chapter?.modelSong));
         }
         catch (Exception e)
         {
-            Plugin.Logger.LogError("StartChapter: " + e);
+            Plugin.Logger.LogError(where + ": " + e);
             return true;
         }
     }
