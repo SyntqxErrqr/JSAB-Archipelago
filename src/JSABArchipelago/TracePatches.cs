@@ -41,6 +41,12 @@ internal static class TracePatches
                  })
             Prefix(typeof(UI_GameOver_FakeTillItsOver), method, nameof(AnyCall));
 
+        // The island: the boat trip to Barracuda and what follows it.
+        foreach (var method in new[] { "BoatOnBossNode", "StartBoat", "LeaveVolcanEntry", "LoadVolcanPart1", "OnLandLevel1" })
+            Prefix(typeof(LogicMapVolcan_Entry), method, nameof(AnyCall));
+        Prefix(typeof(LogicEnterSong), nameof(LogicEnterSong.toIngame), nameof(AnyCall));
+        Prefix(typeof(LogicEnterSong), nameof(LogicEnterSong.afterAnim), nameof(AnyCall));
+
         // The chapter select.
         foreach (var method in new[]
                  {

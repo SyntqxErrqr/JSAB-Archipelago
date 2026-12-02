@@ -46,6 +46,14 @@ internal static class GameBridge
             last.metaLevelProgress = level;
     }
 
+    /// <summary>The logic of the story level being played, if any (Annihilate runs in its own scene).</summary>
+    public static ActorNormalLevelLogic? CurrentLevelLogic()
+    {
+        var scene = GameScene.instance;
+        return scene?.TryCast<NormalLevelScene>()?.actorNormalLevel ??
+               scene?.TryCast<LastBossLevelScene>()?.getLevelLogicActor();
+    }
+
     /// <summary>Set the song of the level scene being played, which decides where the game goes when it ends.</summary>
     public static void SetLevelSceneSong(ModelStoryCheckpoint song)
     {
@@ -95,7 +103,7 @@ internal static class GameBridge
     /// <summary>The Art of War's spot: a jump from the island rather than a level node (see Patches.MapJump).</summary>
     public const string ArtOfWarSpot = "volcanEntry_1";
 
-    /// <summary>Annihilate: it ends in a fake game over that starts Till It's Over (see Patches.FakeGameOver).</summary>
+    /// <summary>Annihilate: it ends in a fake game over that starts Till It's Over (see Patches.GetBackUp).</summary>
     public const string Annihilate = "towerBoss_2";
 
     public static bool HasCompletedStoryMode => Progress?.metaStoryProgress.hasCompletedStoryMode ?? false;

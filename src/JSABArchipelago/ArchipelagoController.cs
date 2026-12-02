@@ -314,15 +314,14 @@ internal static class ArchipelagoController
     private static readonly List<float> PendingResyncs = new();
 
     /// <summary>
-    /// The player collected a level's last triangle. <paramref name="kind"/> is the runtime type of the game's
-    /// end-of-level logic, which tells the modes apart.
+    /// A level was finished: a story level cleared (<paramref name="kind"/> "triggerComplete") or a Playlist level ended
+    /// ("LogicArcadeEndLevel"). <paramref name="gameId"/> is the song that was played.
     /// </summary>
     public static void OnLevelEnd(string kind, string? gameId)
     {
         if (!Active) return;
         Plugin.Logger.LogInfo($"Level end ({kind}): {gameId} on difficulty {GameBridge.CurrentDifficulty}");
-        if (kind is "LogicEndLevel" or "LogicItllItsOverEndLevel" or "UI_GameOver_FakeTillItsOver")
-            OnStoryCompleted(gameId);
+        if (kind == nameof(MetaGameResult.triggerComplete)) OnStoryCompleted(gameId);
         // Playlist ranks are recorded on the results screen, a moment after this; pick them up from the save.
         PendingResyncs.Add(UnityEngine.Time.unscaledTime + 2f);
         PendingResyncs.Add(UnityEngine.Time.unscaledTime + 8f);
@@ -462,24 +461,32 @@ internal static class ArchipelagoController
     }
 
     /// <summary>
-    /// The last triangle of a story level was just collected, and the game is about to record the clear and pick where
-    /// on the map to go next, both from the level's song. After a shuffled song, hand it the spot the player entered
-    /// instead, so the clear, the chapter's own end-of-level events and the way back all belong to that spot.
+    /// A story level is ending (its last triangle, New Game's cannon, Annihilate's fade, Till It's Over's end), and the
+    /// game is about to record the clear and pick where on the map to go next, both from the level's song. After a
+    /// shuffled song, hand it the spot the player entered instead, so the clear, the chapter's own end-of-level events and
+    /// the way back all belong to that spot. Returns the song that was actually played.
     /// </summary>
-    public static void BeforeStoryLevelEnd(ActorNormalLevelLogic level)
+    public static string? BeforeStoryLevelComplete(MetaGameResult? result, ActorNormalLevelLogic? level)
     {
-        if (_shuffledSpot == null || GameBridge.IdOf(level.modelSong) != _shuffledSong) return;
+        var resultSong = GameBridge.IdOf(result?.metaLevelProgress?.modelSong);
+        if (_shuffledSpot == null || result == null) return resultSong;
+        if (resultSong == _shuffledSpot) return _shuffledSong; // already pointed at the spot (LogicEndLevel)
+        if (resultSong != _shuffledSong) return resultSong;
         var spot = GameBridge.Song(_shuffledSpot);
         var spotLevel = GameBridge.StoryLevel(_shuffledSpot);
-        if (spot == null || spotLevel == null) return;
+        if (spot == null || spotLevel == null) return resultSong;
         // The level, its progress, its result and the scene each keep the song from the start of the level. The result
         // is what the game marks cleared and what the map uses to pick the spot to return to.
-        level.modelSong = spot;
-        level.metaLevelProgress = spotLevel;
-        GameBridge.SetResultLevel(level.metaGameResult, spotLevel);
+        if (level != null)
+        {
+            level.modelSong = spot;
+            level.metaLevelProgress = spotLevel;
+        }
+        GameBridge.SetResultLevel(result, spotLevel);
         GameBridge.SetLevelSceneSong(spot);
         GameBridge.EnterSpot(_shuffledSpot);
         Plugin.Logger.LogInfo($"Level for spot {_shuffledSpot} ended (played {_shuffledSong}): {GameBridge.DescribeStory()}");
+        return _shuffledSong;
     }
 
     /// <summary>
@@ -491,20 +498,6 @@ internal static class ArchipelagoController
         if (_shuffledSpot == null || playedSong != _shuffledSong) return;
         GameBridge.MoveStoryClear(playedSong, _shuffledSpot, _shuffledSongBefore);
         EndShuffledLevel();
-    }
-
-    /// <summary>
-    /// The fake game over after Annihilate has started: Annihilate is cleared. It also comes back when Story is continued
-    /// after Annihilate (the clear is then sent again, which changes nothing). Seeds from apworld 0.2.0 could move
-    /// Annihilate to another spot with Shuffle Story Songs: then the clear counts only when Annihilate was the song just
-    /// played, and goes to the spot that played it.
-    /// </summary>
-    public static void OnAnnihilateEnded()
-    {
-        if (!Active || Slot is not { IsStory: true }) return;
-        var annihilate = GameBridge.Annihilate;
-        if (Slot.SongAt(annihilate) != annihilate && _shuffledSong != annihilate) return;
-        OnLevelEnd("UI_GameOver_FakeTillItsOver", annihilate);
     }
 
     /// <summary>The song a story map spot plays in this seed, when it isn't the spot's own song.</summary>

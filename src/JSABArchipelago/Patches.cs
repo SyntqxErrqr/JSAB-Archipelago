@@ -70,22 +70,42 @@ internal static class Patches
 
     // ---- checks -----------------------------------------------------------------------------------------------------
 
-    // The end of a level: the player has collected the last triangle. LogicEndLevel is the story version; each mode
-    // overrides it (LogicArcadeEndLevel for the Playlist), and an override is a separate method to patch.
-    // MetaSongProgress.complete is not hooked: jumping to a chapter from the chapter select calls it for every earlier
-    // level, which would count levels that weren't played.
+    // Every story level is cleared through MetaGameResult.triggerComplete: from LogicEndLevel.onCompleteLastCheckpoint
+    // (the last triangle collected) for most, but New Game ends with its cannon (LogicBossNewGamePipe.HandleCannonAnimEnd),
+    // Annihilate with its own fade (BossFinal2.onEndFade, which then opens the fake game over) and Till It's Over with
+    // LogicItllItsOverEndLevel.onFadeOut. MetaSongProgress.complete is not hooked: jumping to a chapter from the chapter
+    // select calls it for every earlier level, which would count levels that weren't played.
 
     // Before the game records a story clear: after a shuffled song, it has to record it for the map spot the player
     // entered, and take them back there. __state carries the song that was actually played to the postfix.
-    [HarmonyPatch(typeof(LogicEndLevel), nameof(LogicEndLevel.onCompleteLastCheckpoint)), HarmonyPrefix]
-    private static void LevelEnding(LogicEndLevel __instance, out string? __state)
+    [HarmonyPatch(typeof(MetaGameResult), nameof(MetaGameResult.triggerComplete)), HarmonyPrefix]
+    private static void StoryLevelCompleting(MetaGameResult __instance, out string? __state)
     {
         __state = null;
         try
         {
+            __state = ArchipelagoController.BeforeStoryLevelComplete(__instance, GameBridge.CurrentLevelLogic());
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError("StoryLevelCompleting: " + e);
+        }
+    }
+
+    [HarmonyPatch(typeof(MetaGameResult), nameof(MetaGameResult.triggerComplete)), HarmonyPostfix]
+    private static void StoryLevelCompleted(string? __state) =>
+        Guard(() => ArchipelagoController.OnLevelEnd(nameof(MetaGameResult.triggerComplete), __state),
+            "StoryLevelCompleted");
+
+    // The usual end of a story level: point a shuffled level at its spot already here, before anything in the level's end
+    // reads the song (the triggerComplete hook above then finds it done).
+    [HarmonyPatch(typeof(LogicEndLevel), nameof(LogicEndLevel.onCompleteLastCheckpoint)), HarmonyPrefix]
+    private static void LevelEnding(LogicEndLevel __instance)
+    {
+        try
+        {
             var level = __instance.actorNormalLevel;
-            __state = GameBridge.IdOf(level?.modelSong);
-            if (level != null) ArchipelagoController.BeforeStoryLevelEnd(level);
+            if (level != null) ArchipelagoController.BeforeStoryLevelComplete(level.metaGameResult, level);
         }
         catch (Exception e)
         {
@@ -94,27 +114,12 @@ internal static class Patches
     }
 
     [HarmonyPatch(typeof(LogicEndLevel), nameof(LogicEndLevel.onCompleteLastCheckpoint)), HarmonyPostfix]
-    private static void LevelEnd(LogicEndLevel __instance, string? __state)
-    {
-        Guard(() => ArchipelagoController.OnLevelEnd(__instance.GetIl2CppType().Name,
-            __state ?? GameBridge.IdOf(__instance.actorNormalLevel?.modelSong)), "LevelEnd");
+    private static void LevelEnd(LogicEndLevel __instance) =>
         Guard(() => DebugSpeed.OnLastTriangle(__instance), "LevelEnd (debug)");
-    }
 
-    // Till It's Over has its own end: the LogicEndLevel hook above doesn't see it (the override doesn't call the base
-    // method; the game calls this one twice).
-    [HarmonyPatch(typeof(LogicItllItsOverEndLevel), nameof(LogicItllItsOverEndLevel.onCompleteLastCheckpoint)), HarmonyPostfix]
-    private static void FinaleEnd(LogicItllItsOverEndLevel __instance) =>
-        Guard(() => ArchipelagoController.OnLevelEnd(nameof(LogicItllItsOverEndLevel),
-            GameBridge.IdOf(__instance.actorNormalLevel?.modelSong)), "FinaleEnd");
-
-    // Annihilate doesn't end through LogicEndLevel. Its last hit opens a fake game over (UI_GameOver_FakeTillItsOver):
-    // the player mashes a button to get back up, and that starts Till It's Over directly (TillItsOverScene.startLevel),
-    // not from the map. Story > continue after Annihilate also comes back to this screen. Its start is Annihilate's
-    // clear; getting back up is entering Till It's Over, so it waits for that spot to open.
-    [HarmonyPatch(typeof(UI_GameOver_FakeTillItsOver), nameof(UI_GameOver_FakeTillItsOver.start)), HarmonyPostfix]
-    private static void FakeGameOver() => Guard(ArchipelagoController.OnAnnihilateEnded, "FakeGameOver");
-
+    // Annihilate's end opens a fake game over (UI_GameOver_FakeTillItsOver): the player mashes a button to get back up,
+    // and that starts Till It's Over directly (TillItsOverScene.startLevel), not from the map. Story > continue after
+    // Annihilate also comes back to this screen. Getting back up is entering Till It's Over, so it waits for that spot.
     [HarmonyPatch(typeof(UI_GameOver_FakeTillItsOver), nameof(UI_GameOver_FakeTillItsOver.startNotOverAnim)), HarmonyPrefix]
     private static bool GetBackUp()
     {

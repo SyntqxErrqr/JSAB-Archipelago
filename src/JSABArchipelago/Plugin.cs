@@ -11,7 +11,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "com.syntqxerrqr.jsab.archipelago";
     public const string Name = "JSAB Archipelago";
-    public const string Version = "0.2.2";
+    public const string Version = "0.2.3";
 
     internal static Plugin Instance = null!;
     internal static ManualLogSource Logger = null!;

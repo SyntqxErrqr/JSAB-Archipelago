@@ -18,6 +18,7 @@ namespace JSABArchipelago;
 ///   force-dash on|off|auto         pretend Dash has or hasn't been received
 ///   invincible on|off              switch Debug.Invincible
 ///   speed &lt;n&gt;                      switch Debug.Speed (levels play n times faster while invincible)
+///   autocollect on|off             whether the last triangle of a story level is collected on its own
 ///   audio                          log every Unity audio source that is playing
 ///   xref &lt;Type&gt; &lt;method&gt; [depth]  log the game methods that call this one (from the interop's xref cache)
 /// Rank ids: completeMultipleDeaths (C), completeOneDeath (B), completeNoDeath (A), completeNoDmg (S).
@@ -88,6 +89,10 @@ internal static class DebugCommands
             case "xref":
                 // Which game methods call this one, up to `depth` callers deep.
                 LogXref(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 1);
+                break;
+            case "autocollect":
+                // Whether the invincible debug mode collects each story level's last triangle on its own.
+                DebugSpeed.AutoCollect = args[1] == "on";
                 break;
             case "speed":
                 // Switch Debug.Speed (levels play this many times faster while Debug.Invincible is on).

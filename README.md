@@ -89,19 +89,22 @@ The game is a Unity 2020.3 IL2CPP build. Notes for anyone extending the mod:
   stopped there would leave the screen black, and the mod loads the map again instead. Two levels have no node:
   - *The Art of War*: the hero jumps from the island's left node onto a floating node, and the landing starts the
     level. The jump (`LogicJumpFromNodes.onExit` of `LogicMapVolcan_Entry.jumpToLevel1`) is refused while it's locked.
-  - *Till It's Over*: Annihilate doesn't end through `LogicEndLevel`. Its last hit opens a fake game over
-    (`UI_GameOver_FakeTillItsOver`, also shown by Story > continue after Annihilate), whose start is Annihilate's clear;
-    mashing a button there gets the hero back up (`startNotOverAnim`) and starts Till It's Over directly
-    (`TillItsOverScene.startLevel`), so that is refused while Till It's Over is locked. That screen has no pause
-    menu, so the message says to close the game. Annihilate's spot is never shuffled for the same reason. Till It's
-    Over's own end is `LogicItllItsOverEndLevel.onCompleteLastCheckpoint`, an override the `LogicEndLevel` hook
-    doesn't see.
+  - *Till It's Over*: Annihilate's end opens a fake game over (`UI_GameOver_FakeTillItsOver`, also shown by Story >
+    continue after Annihilate); mashing a button there gets the hero back up (`startNotOverAnim`) and starts Till It's
+    Over directly (`TillItsOverScene.startLevel`), so that is refused while Till It's Over is locked. That screen has no
+    pause menu, so the message says to close the game. Annihilate's spot is never shuffled for the same reason.
+- Every story level is cleared through `MetaGameResult.triggerComplete`, which is where the mod counts story clears.
+  Most levels get there from their last triangle (`LogicEndLevel.onCompleteLastCheckpoint`), but New Game ends with its
+  cannon (`LogicBossNewGamePipe.HandleCannonAnimEnd`), Annihilate with `BossFinal2.onEndFade` and Till It's Over with
+  `LogicItllItsOverEndLevel.onFadeOut`. `MetaSongProgress.complete` is not used: the chapter select calls it for every
+  earlier level.
 - The chapter select refuses a locked chapter when it's picked (`UI_MainMenu_StorySelect.onOk`).
   `StartFromSelectedChapter` comes after the screen has faded out, so it's only the backstop.
 - Shuffled story songs: `UI_Map.toIngame` is called again with the other song's `MetaSongProgress`, so the level plays
   exactly as it does in its own chapter. The game remembers that song in several places (the level, its progress, its
   `MetaGameResult`, the `NormalLevelScene`, the pause menu); just before the level ends
-  (`LogicEndLevel.onCompleteLastCheckpoint`) or is left from the pause menu, the mod points them all at the map spot
+  (`LogicEndLevel.onCompleteLastCheckpoint`, or `MetaGameResult.triggerComplete` for the levels that end another way)
+  or is left from the pause menu, the mod points them all at the map spot
   the player entered. That is what makes the game clear that spot and return the player there rather than to the
   played song's own chapter. `LogicEnterSong.showLevelDetails` shows the played song's name on the map.
 - The menu music comes from the save's progress (`UI_MainMenuBase.getMusicToPlay`). The title screen starts it for the
@@ -117,7 +120,8 @@ The game is a Unity 2020.3 IL2CPP build. Notes for anyone extending the mod:
 `BepInEx\LogOutput.log` has everything the mod does. In the mod's config, `[Debug] Invincible` makes the player
 impossible to hit and collects each story level's last triangle, so levels play through on their own; `[Debug] Speed`
 (5 by default) makes levels play that many times faster while Invincible is on, by raising the music's pitch (levels
-follow their music). `[Debug] Commands` enables the command file described in `DebugCommands.cs` (for example
+follow their music). Both skip scripted endings such as New Game's cannon: test those with `speed 1` and
+`autocollect off`. `[Debug] Commands` enables the command file described in `DebugCommands.cs` (for example
 `enter <spot>` starts a story spot's level from the map, and `xref <Type> <method>` lists the game methods that call
 one), and `[Debug] Trace` logs the game's map, level and music calls (`TracePatches.cs`). All of these are for testing
 the mod only.

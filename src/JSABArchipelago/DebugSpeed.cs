@@ -27,9 +27,12 @@ internal static class DebugSpeed
     /// A story level is over and its last triangle, the way out, has appeared. While invincible, the hero collects it a
     /// moment later. Not for the Playlist: its levels end on their own, and collecting there sends the game to the map.
     /// </summary>
+    /// <summary>Whether the last triangle is collected on its own (debug command <c>autocollect on|off</c>).</summary>
+    public static bool AutoCollect = true;
+
     public static void OnLastTriangle(LogicEndLevel endLevel)
     {
-        if (!Plugin.Instance.DebugInvincible.Value) return;
+        if (!Plugin.Instance.DebugInvincible.Value || !AutoCollect) return;
         _endLevel = endLevel;
         _collectAt = Time.unscaledTime + 1.5f;
     }
